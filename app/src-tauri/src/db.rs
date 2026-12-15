@@ -295,10 +295,7 @@ pub fn delete_library(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     // The triggers keep the search index in step; this also drops anything left in it.
     conn.execute("INSERT INTO items_fts(items_fts) VALUES('rebuild')", [])?;
-    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-    if busy != 0 {
-        return Err(DbError("The library is busy. Close other readers and retry the backup.".into()));
-    }
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
     conn.execute_batch("VACUUM;")
 }
 
@@ -312,14 +309,19 @@ fn user_version(conn: &Connection) -> rusqlite::Result<i64> {
 /// Copies the database file to `<name>.bak-<label>-<time>` and prunes old backups.
 pub fn backup_database(conn: &Connection, path: &Path, label: &str) -> Result<(), DbError> {
     // Fold the write-ahead log into the main file so the copy is complete.
-    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    if busy != 0 {
+        return Err(DbError("The library is busy. Close other readers and retry the backup.".into()));
+    }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "recallos.db".into());
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let bak = path.with_file_name(format!("{name}.bak-{label}-{stamp}"));
     // Do not overwrite a backup made within the same second.
     let bak = if bak.exists() { path.with_file_name(format!("{name}.bak-{label}-{stamp}-{:016x}", rand::random::<u64>())) } else { bak };
     std::fs::copy(path, &bak).map_err(|e| DbError(format!("Could not back up the library before upgrading it: {e}")))?;
-    let check = Connection::open_with_flags(&bak, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let check = Connection::open_with_flags(&bak, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    // Make the standalone copy self-contained before rotating older backups.
+    check.query_row("PRAGMA journal_mode=DELETE", [], |_| Ok(()))?;
     let status: String = check.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if status != "ok" {
         return Err(DbError("Backup failed its integrity check. No changes were made.".into()));
@@ -330,7 +332,11 @@ pub fn backup_database(conn: &Connection, path: &Path, label: &str) -> Result<()
     let mut backups: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(path.parent().unwrap_or(Path::new(".")))
         .map(|rd| {
             rd.filter_map(|e| e.ok())
-                .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+                .filter(|e| {
+                    let file = e.file_name();
+                    let n = file.to_string_lossy();
+                    n.starts_with(&prefix) && !n.ends_with("-wal") && !n.ends_with("-shm") && !n.ends_with("-journal")
+                })
                 .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
                 .collect()
         })

@@ -64,7 +64,7 @@ export default function SearchView() {
   const logSearchOnce = useCallback(() => {
     if (!loggedRef.current && queryRef.current.trim()) {
       loggedRef.current = true;
-      api.logEvent("search", queryRef.current.trim()).catch(logFailure("search: log search"));
+      api.logEvent("search", "").catch(logFailure("search: log search"));
     }
   }, []);
 
@@ -80,10 +80,9 @@ export default function SearchView() {
     setPicked([]);
     setFlash(null);
     setActive(0);
-    setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 30);
+    // Selecting on a delayed timer can replace the first characters typed after opening.
+    inputRef.current?.focus();
+    inputRef.current?.select();
   }, []);
 
   useEffect(() => {
@@ -185,7 +184,7 @@ export default function SearchView() {
     const q = query.trim();
     await api.logEvent("miss", q || "(no query)").catch(logFailure("search: log miss"));
     loggedRef.current = true;
-    if (q) await api.logEvent("search", q).catch(logFailure("search: log search"));
+    if (q) await api.logEvent("search", "").catch(logFailure("search: log search"));
     setFlash("Noted as not found. It shows up in your trial stats.");
     setTimeout(hide, 800);
   }, [query, hide]);

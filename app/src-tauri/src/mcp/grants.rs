@@ -9,7 +9,10 @@ use tauri::State;
 pub const DENIED: &str = "Connection unavailable. Pair this app with a project in RecallOS Settings.";
 
 pub fn digest(secret: &str) -> String {
-    format!("{:x}", Sha256::digest(secret.as_bytes()))
+    Sha256::digest(secret.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[derive(Serialize)]

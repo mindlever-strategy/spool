@@ -6,7 +6,6 @@ use crate::AppState;
 use crate::config::McpAccess;
 use crate::util::LockExt;
 use rusqlite::Connection;
-use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 
