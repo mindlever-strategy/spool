@@ -128,7 +128,7 @@ function Connections({ settings, notify }: { settings: Settings; notify: (m: str
           </button>
         </>
       )}
-      <button className="btn" disabled={busy} onClick={() => run(async () => {})}>Refresh status</button>
+      <button className="btn" disabled={busy} onClick={() => run(() => Promise.resolve())}>Refresh status</button>
       {failure && <div className="hint error">{failure}</div>}
       {clients.map((c) => {
         const snippets = path && connectSnippets(path, c.id);

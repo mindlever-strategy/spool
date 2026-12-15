@@ -19,5 +19,5 @@ function run(cmd, args, cwd) {
   }
 }
 
-run("cargo", ["build", "--release", "--bin", "recallos-mcp"], join(app, "src-tauri"));
+run("cargo", ["build", "--locked", "--release", "--bin", "recallos-mcp"], join(app, "src-tauri"));
 run("npx", ["tauri", "build", ...process.argv.slice(2)], app);

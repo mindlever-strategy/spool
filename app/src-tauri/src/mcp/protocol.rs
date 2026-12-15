@@ -1,8 +1,8 @@
 //! The Model Context Protocol over JSON-RPC 2.0. One message per line, as in the stdio
 //! transport, so the bridge can copy bytes in both directions without understanding them.
 
-use super::{tools, Host};
-use serde_json::{json, Value};
+use super::{Host, tools};
+use serde_json::{Value, json};
 
 const SUPPORTED_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -23,7 +23,11 @@ pub struct Session {
 fn clean_client_name(raw: &str) -> String {
     let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
     let cleaned: String = cleaned.trim().chars().take(40).collect();
-    if cleaned.is_empty() { "AI app".to_string() } else { cleaned }
+    if cleaned.is_empty() {
+        "AI app".to_string()
+    } else {
+        cleaned
+    }
 }
 
 fn ok(id: &Value, result: Value) -> String {
@@ -81,7 +85,11 @@ pub fn read_line_limited<R: std::io::BufRead>(r: &mut R, buf: &mut Vec<u8>, max:
 /// or an empty line for a notification (which has no answer). That keeps the bridge simple:
 /// it sends a line, waits for a line, and drops the empty ones. (A Windows pipe handle does
 /// one blocking call at a time, so a bridge that read and wrote at once would stall.)
-pub fn serve<R: std::io::BufRead, W: std::io::Write>(host: &dyn Host, mut reader: R, mut writer: W) -> std::io::Result<()> {
+pub fn serve<R: std::io::BufRead, W: std::io::Write>(
+    host: &dyn Host,
+    mut reader: R,
+    mut writer: W,
+) -> std::io::Result<()> {
     let mut session = Session::default();
     let mut buf = Vec::new();
     loop {
@@ -111,7 +119,11 @@ pub fn handle_line(host: &dyn Host, session: &mut Session, line: &str) -> Option
         Err(_) => return Some(error(&Value::Null, -32700, "Parse error: not valid JSON.")),
     };
     let Value::Object(obj) = &msg else {
-        return Some(error(&Value::Null, -32600, "Invalid request: expected one JSON object per line."));
+        return Some(error(
+            &Value::Null,
+            -32600,
+            "Invalid request: expected one JSON object per line.",
+        ));
     };
     let Some(method) = obj.get("method").and_then(Value::as_str) else {
         return None; // a response or something else we never asked for
@@ -137,9 +149,15 @@ pub fn handle_line(host: &dyn Host, session: &mut Session, line: &str) -> Option
     }
     let mut access = host.access();
     if host.needs_pairing() {
-        let Some(key) = session.verifier.as_deref() else { return Some(error(id,-32001,super::grants::DENIED)); };
-        let Ok(grant) = super::grants::lookup(&host.db(),key) else { return Some(error(id,-32001,super::grants::DENIED)); };
-        if !grant.can_write { access = crate::config::McpAccess::ReadOnly; }
+        let Some(key) = session.verifier.as_deref() else {
+            return Some(error(id, -32001, super::grants::DENIED));
+        };
+        let Ok(grant) = super::grants::lookup(&host.db(), key) else {
+            return Some(error(id, -32001, super::grants::DENIED));
+        };
+        if !grant.can_write {
+            access = crate::config::McpAccess::ReadOnly;
+        }
     }
 
     Some(match method {
@@ -148,7 +166,10 @@ pub fn handle_line(host: &dyn Host, session: &mut Session, line: &str) -> Option
                 session.client_name = clean_client_name(name);
             }
             let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
-            let version = SUPPORTED_VERSIONS.iter().find(|v| **v == asked).unwrap_or(&SUPPORTED_VERSIONS[1]);
+            let version = SUPPORTED_VERSIONS
+                .iter()
+                .find(|v| **v == asked)
+                .unwrap_or(&SUPPORTED_VERSIONS[1]);
             ok(
                 id,
                 json!({
@@ -171,9 +192,16 @@ pub fn handle_line(host: &dyn Host, session: &mut Session, line: &str) -> Option
                 Some(v @ Value::Object(_)) => v,
                 Some(_) => return Some(error(id, -32602, "Invalid params: \"arguments\" must be an object.")),
             };
-            let client = if session.client_name.is_empty() { "AI app" } else { session.client_name.as_str() };
+            let client = if session.client_name.is_empty() {
+                "AI app"
+            } else {
+                session.client_name.as_str()
+            };
             let out = tools::dispatch(host, session.verifier.as_deref(), client, name, args);
-            ok(id, json!({"content": [{"type": "text", "text": out.text}], "isError": out.is_error}))
+            ok(
+                id,
+                json!({"content": [{"type": "text", "text": out.text}], "isError": out.is_error}),
+            )
         }
         _ => error(id, -32601, "Method not found."),
     })

@@ -39,7 +39,10 @@ fn relay(
         to_app.flush()?;
         answer.clear();
         if from_app.read_line(&mut answer)? == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "RecallOS closed the connection"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "RecallOS closed the connection",
+            ));
         }
         let reply = answer.trim_end_matches(['\r', '\n']);
         if !reply.is_empty() {
@@ -84,17 +87,29 @@ fn check_server_is_ours(pipe: &std::fs::File) -> Result<(), String> {
 
 #[cfg(windows)]
 fn pair(reader: &mut impl BufRead, writer: &mut impl Write) -> Result<(), &'static str> {
-    let denied="Re-pair this client in RecallOS Settings and replace the old command.";
-    let args:Vec<_>=std::env::args().skip(1).collect();
-    if args.len()!=2 || args[0]!="--connection" || args[1].len()!=32 || !args[1].bytes().all(|b| b.is_ascii_hexdigit()) {return Err(denied);}
-    let secret=keyring::Entry::new("com.recallos.app.mcp",&args[1]).map_err(|_|denied)?
-        .get_password().map_err(|_|denied)?;
-    let msg=serde_json::json!({"jsonrpc":"2.0","id":0,"method":"recallos/pair","params":{"secret":secret}});
-    writeln!(writer,"{msg}").and_then(|_|writer.flush()).map_err(|_|denied)?;
-    let mut line=String::new();
-    reader.read_line(&mut line).map_err(|_|denied)?;
-    let answer:serde_json::Value=serde_json::from_str(&line).map_err(|_|denied)?;
-    if answer["id"]!=0 || !answer["result"].is_object(){return Err(denied);}
+    let denied = "Re-pair this client in RecallOS Settings and replace the old command.";
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.len() != 2
+        || args[0] != "--connection"
+        || args[1].len() != 32
+        || !args[1].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(denied);
+    }
+    let secret = keyring::Entry::new("com.recallos.app.mcp", &args[1])
+        .map_err(|_| denied)?
+        .get_password()
+        .map_err(|_| denied)?;
+    let msg = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"recallos/pair","params":{"secret":secret}});
+    writeln!(writer, "{msg}")
+        .and_then(|_| writer.flush())
+        .map_err(|_| denied)?;
+    let mut line = String::new();
+    reader.read_line(&mut line).map_err(|_| denied)?;
+    let answer: serde_json::Value = serde_json::from_str(&line).map_err(|_| denied)?;
+    if answer["id"] != 0 || !answer["result"].is_object() {
+        return Err(denied);
+    }
     Ok(())
 }
 
@@ -126,20 +141,15 @@ fn main() -> std::process::ExitCode {
         eprintln!("recallos-mcp: {e}");
         return ExitCode::FAILURE;
     }
-    let mut reader=io::BufReader::new(&pipe);
-    let mut writer=&pipe;
-    if let Err(e)=pair(&mut reader,&mut writer) {
+    let mut reader = io::BufReader::new(&pipe);
+    let mut writer = &pipe;
+    if let Err(e) = pair(&mut reader, &mut writer) {
         eprintln!("recallos-mcp: {e}");
         return ExitCode::FAILURE;
     }
     let stdin = io::stdin();
     let stdout = io::stdout();
-    let result = relay(
-        &mut stdin.lock(),
-        &mut writer,
-        &mut reader,
-        &mut stdout.lock(),
-    );
+    let result = relay(&mut stdin.lock(), &mut writer, &mut reader, &mut stdout.lock());
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -163,7 +173,12 @@ mod tests {
     fn run(input: &str, app_says: &str) -> (io::Result<()>, String, String) {
         let mut to_app = Vec::new();
         let mut out = Vec::new();
-        let r = relay(&mut Cursor::new(input.to_string()), &mut to_app, &mut Cursor::new(app_says.to_string()), &mut out);
+        let r = relay(
+            &mut Cursor::new(input.to_string()),
+            &mut to_app,
+            &mut Cursor::new(app_says.to_string()),
+            &mut out,
+        );
         (r, String::from_utf8(to_app).unwrap(), String::from_utf8(out).unwrap())
     }
 
@@ -177,7 +192,10 @@ mod tests {
 
     #[test]
     fn an_empty_answer_to_a_notification_is_not_forwarded() {
-        let (r, sent, out) = run("{\"method\":\"notifications/initialized\"}\n{\"id\":1}\n", "\n{\"result\":1}\n");
+        let (r, sent, out) = run(
+            "{\"method\":\"notifications/initialized\"}\n{\"id\":1}\n",
+            "\n{\"result\":1}\n",
+        );
         assert!(r.is_ok());
         assert_eq!(sent.lines().count(), 2);
         assert_eq!(out, "{\"result\":1}\n");

@@ -4,9 +4,9 @@
 use super::Host;
 use crate::config::McpAccess;
 use crate::db::{self, MatchMode, Scope};
-use crate::embed::{chunk, rank, store, NEAR_DUPLICATE};
+use crate::embed::{NEAR_DUPLICATE, chunk, rank, store};
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// Longest text one `save_memory` accepts. A memory is a short note, not a transcript.
@@ -26,10 +26,16 @@ pub struct Outcome {
 
 impl Outcome {
     fn ok(text: impl Into<String>) -> Self {
-        Self { text: text.into(), is_error: false }
+        Self {
+            text: text.into(),
+            is_error: false,
+        }
     }
     fn err(text: impl Into<String>) -> Self {
-        Self { text: text.into(), is_error: true }
+        Self {
+            text: text.into(),
+            is_error: true,
+        }
     }
 }
 
@@ -130,7 +136,7 @@ pub fn definitions(access: McpAccess) -> Vec<Value> {
                 "properties": {
                     "text": {"type": "string", "description": "The note itself, as plain text or Markdown. Short: a few sentences."},
                     "title": {"type": "string", "description": "A short title. Optional; RecallOS can write one."},
-                    "project": {"type": "string", "description": "Exact name of an existing project (see list_projects). Omit for the Inbox."},
+                    "project": {"type": "string", "description": "Optional. Must match the paired project."},
                     "tags": {"type": "array", "items": {"type": "string"}, "description": "A few lowercase topic words. Optional."},
                     "note": {"type": "string", "description": "Why this was saved, in the user's words. Optional."},
                     "force": {"type": "boolean", "description": "Save even if a very similar memory exists. Only after update_memory was considered and ruled out."}
@@ -182,27 +188,37 @@ impl Permission<'_> {
     // Recheck under the same DB lock used for the operation, including after a dialog.
     fn check(&self, host: &dyn Host, conn: &Connection) -> Result<Option<ConnectionInfo>, String> {
         let access = host.access();
-        if !access.is_on() || (self.write && !access.allows_write()) { return Err(DENIED.into()); }
+        if !access.is_on() || (self.write && !access.allows_write()) {
+            return Err(DENIED.into());
+        }
         let Some(key) = self.key else {
-            if host.needs_pairing() { return Err(DENIED.into()); }
+            if host.needs_pairing() {
+                return Err(DENIED.into());
+            }
             return Ok(None);
         };
-        let g=grants::lookup(conn,key)?;
-        if self.write && !g.can_write { return Err("This connection is read-only.".into()); }
+        let g = grants::lookup(conn, key)?;
+        if self.write && !g.can_write {
+            return Err("This connection is read-only.".into());
+        }
         Ok(Some(g))
     }
 }
 
-fn allowed_scope(conn: &Connection, grant: &Option<ConnectionInfo>, project: Option<&str>) -> Result<Scope,String> {
+fn allowed_scope(conn: &Connection, grant: &Option<ConnectionInfo>, project: Option<&str>) -> Result<Scope, String> {
     match grant {
-        Some(g) if project.is_none_or(|n| n.trim().eq_ignore_ascii_case(&g.project_name)) => Ok(Scope::Project(g.project_id)),
+        Some(g) if project.is_none_or(|n| n.trim().eq_ignore_ascii_case(&g.project_name)) => {
+            Ok(Scope::Project(g.project_id))
+        }
         Some(_) => Err("That project is outside this connection.".into()),
-        None => scope_for(conn,project),
+        None => scope_for(conn, project),
     }
 }
 
 fn visible(item: &db::Item, grant: &Option<ConnectionInfo>) -> bool {
-    grant.as_ref().is_none_or(|g| item.origin=="capture" && item.project_id==Some(g.project_id))
+    grant
+        .as_ref()
+        .is_none_or(|g| item.origin == "capture" && item.project_id == Some(g.project_id))
 }
 
 pub fn dispatch(host: &dyn Host, key: Option<&str>, client: &str, name: &str, args: &Value) -> Outcome {
@@ -216,20 +232,35 @@ pub fn dispatch(host: &dyn Host, key: Option<&str>, client: &str, name: &str, ar
              RecallOS, Settings, AI apps.",
         );
     }
-    let permission = Permission { key, write: WRITE_TOOLS.contains(&name) };
-    let grant = match permission.check(host,&host.db()) {
-        Ok(g) => g, Err(e) => return Outcome::err(e),
+    let permission = Permission {
+        key,
+        write: WRITE_TOOLS.contains(&name),
+    };
+    let grant = match permission.check(host, &host.db()) {
+        Ok(g) => g,
+        Err(e) => return Outcome::err(e),
     };
     let client = grant.as_ref().map_or(client, |g| g.label.as_str());
     if permission.write {
-        if let Some(g)=&grant {
-            let fields=args.to_string();
-            if fields.chars().count()>1800 || args.as_object().is_none_or(|o|o.keys().any(|k|!matches!(k.as_str(),"id"|"project"|"title"|"text"|"tags"|"note"|"force"))) {
+        if let Some(g) = &grant {
+            let fields = args.to_string();
+            if fields.chars().count() > 1800
+                || args.as_object().is_none_or(|o| {
+                    o.keys().any(|k| {
+                        !matches!(
+                            k.as_str(),
+                            "id" | "project" | "title" | "text" | "tags" | "note" | "force"
+                        )
+                    })
+                })
+            {
                 return Outcome::err("Use a shorter change with known fields, or edit it in RecallOS.");
             }
-            let action=if name=="save_memory" {"a new note"} else {"an edit"};
-            let summary=format!("{action} in project {:?}",g.project_name);
-            if !host.approve(client,&summary,&fields) {return Outcome::err("Change cancelled. Nothing was saved.");}
+            let action = if name == "save_memory" { "a new note" } else { "an edit" };
+            let summary = format!("{action} in project {:?}", g.project_name);
+            if !host.approve(client, &summary, &fields) {
+                return Outcome::err("Change cancelled. Nothing was saved.");
+            }
         }
     }
     let result = match name {
@@ -267,7 +298,11 @@ fn req_id(a: &Value) -> Result<i64, String> {
             .as_i64()
             .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
             .ok_or_else(|| "\"id\" must be a whole number.".to_string()),
-        Some(Value::String(s)) => s.trim().trim_matches(['[', ']']).parse().map_err(|_| "\"id\" must be a number.".to_string()),
+        Some(Value::String(s)) => s
+            .trim()
+            .trim_matches(['[', ']'])
+            .parse()
+            .map_err(|_| "\"id\" must be a number.".to_string()),
         _ => Err("\"id\" is required.".into()),
     }
 }
@@ -361,18 +396,28 @@ fn headline(it: &db::Item) -> String {
         .map(|l| l.trim().trim_start_matches(['#', '>', '-', '*', '+']).trim())
         .find(|l| !l.is_empty() && !l.starts_with("```") && !l.starts_with("~~~"))
         .unwrap_or("");
-    if line.is_empty() { crate::fallback_title(&it.content) } else { excerpt(line, 70) }
+    if line.is_empty() {
+        crate::fallback_title(&it.content)
+    } else {
+        excerpt(line, 70)
+    }
 }
 
 fn project_names(conn: &Connection) -> Result<HashMap<i64, String>, String> {
-    Ok(db::list_projects(conn).map_err(lib_err)?.into_iter().map(|p| (p.id, p.name)).collect())
+    Ok(db::list_projects(conn)
+        .map_err(lib_err)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect())
 }
 
 fn meta(it: &db::Item, names: &HashMap<i64, String>) -> String {
     let place = if it.origin != "capture" {
         "imported chat".to_string()
     } else {
-        it.project_id.and_then(|id| names.get(&id).cloned()).unwrap_or_else(|| "Inbox".into())
+        it.project_id
+            .and_then(|id| names.get(&id).cloned())
+            .unwrap_or_else(|| "Inbox".into())
     };
     let mut parts = vec![place];
     if let Some(d) = it.created_at.get(..10) {
@@ -441,17 +486,34 @@ fn recall(permission: &Permission, host: &dyn Host, a: &Value) -> ToolResult {
     let conn = host.db();
     let grant = permission.check(host, &conn)?;
     let scope = allowed_scope(&conn, &grant, project)?;
-    let keyword_limit = if matches!(meaning, Some((_, Ok(_)))) { HYBRID_POOL } else { limit };
-    let hits = db::search_with(&conn, query, include_imported && grant.is_none(), scope, keyword_limit, MatchMode::Any).map_err(lib_err)?;
+    let keyword_limit = if matches!(meaning, Some((_, Ok(_)))) {
+        HYBRID_POOL
+    } else {
+        limit
+    };
+    let hits = db::search_with(
+        &conn,
+        query,
+        include_imported && grant.is_none(),
+        scope,
+        keyword_limit,
+        MatchMode::Any,
+    )
+    .map_err(lib_err)?;
     // Counts toward the trial's search number. Only that it was an AI app: never the query text.
     db::log_event(&conn, "search", None, "mcp").map_err(lib_err)?;
 
     let mut note = String::new();
     let rows: Vec<(db::Item, String)> = match meaning {
         Some((model, Ok(qvec))) => {
-            let similar = store::search(&conn, model.model_id(), &qvec, scope, HYBRID_POOL as usize).map_err(lib_err)?;
+            let similar =
+                store::search(&conn, model.model_id(), &qvec, scope, HYBRID_POOL as usize).map_err(lib_err)?;
             let floor = model.min_similarity();
-            let by_meaning: Vec<i64> = similar.into_iter().filter(|(_, s)| *s >= floor).map(|(id, _)| id).collect();
+            let by_meaning: Vec<i64> = similar
+                .into_iter()
+                .filter(|(_, s)| *s >= floor)
+                .map(|(id, _)| id)
+                .collect();
             let by_words: Vec<i64> = hits.iter().map(|h| h.item.id).collect();
             let fused = rank::fuse(&[by_words, by_meaning], 60.0);
             let mut known: HashMap<i64, (db::Item, String)> =
@@ -471,12 +533,17 @@ fn recall(permission: &Permission, host: &dyn Host, a: &Value) -> ToolResult {
             if matches!(other, Some((_, Err(_)))) || host.semantic_wanted() {
                 note = "\n(Search by meaning is not available right now, so this matched on words only.)".into();
             }
-            hits.into_iter().take(limit as usize).map(|h| (h.item, h.snippet)).collect()
+            hits.into_iter()
+                .take(limit as usize)
+                .map(|h| (h.item, h.snippet))
+                .collect()
         }
     };
-    let rows: Vec<_> = rows.into_iter().filter(|(it,_)| visible(it, &grant)).collect();
+    let rows: Vec<_> = rows.into_iter().filter(|(it, _)| visible(it, &grant)).collect();
     if rows.is_empty() {
-        return Ok(format!("No saved memories matched. Nothing about this is in RecallOS yet (or try different words).{note}"));
+        return Ok(format!(
+            "No saved memories matched. Nothing about this is in RecallOS yet (or try different words).{note}"
+        ));
     }
     let names = project_names(&conn)?;
     Ok(format!(
@@ -491,7 +558,10 @@ fn get_memory(permission: &Permission, host: &dyn Host, a: &Value) -> ToolResult
     let id = req_id(a)?;
     let conn = host.db();
     let grant = permission.check(host, &conn)?;
-    let it = db::get_item(&conn, id).map_err(lib_err)?.filter(|i|visible(i,&grant)).ok_or_else(|| format!("There is no memory with id {id}."))?;
+    let it = db::get_item(&conn, id)
+        .map_err(lib_err)?
+        .filter(|i| visible(i, &grant))
+        .ok_or_else(|| format!("There is no memory with id {id}."))?;
     // Reading a memory in full is a retrieval: it counts toward the trial's reuse number.
     db::log_event(&conn, "retrieval", Some(id), "mcp:get").map_err(lib_err)?;
     let names = project_names(&conn)?;
@@ -520,12 +590,18 @@ fn list_recent(permission: &Permission, host: &dyn Host, a: &Value) -> ToolResul
         Scope::Project(id) => format!("project:{id}"),
     };
     let mut items = db::list_items(&conn, &view, limit, 0).map_err(lib_err)?;
-    items.retain(|i|visible(i,&grant));
+    items.retain(|i| visible(i, &grant));
     if items.is_empty() {
         return Ok("Nothing saved here yet.".into());
     }
     let names = project_names(&conn)?;
-    let rows: Vec<(db::Item, String)> = items.into_iter().map(|it| { let c = it.content.clone(); (it, c) }).collect();
+    let rows: Vec<(db::Item, String)> = items
+        .into_iter()
+        .map(|it| {
+            let c = it.content.clone();
+            (it, c)
+        })
+        .collect();
     Ok(format!("{} most recent:\n\n{}", rows.len(), list_lines(&rows, &names)))
 }
 
@@ -533,17 +609,25 @@ fn list_projects(permission: &Permission, host: &dyn Host) -> ToolResult {
     let conn = host.db();
     let grant = permission.check(host, &conn)?;
     let projects = db::list_projects(&conn).map_err(lib_err)?;
-    if let Some(g)=grant {
-        return Ok(format!("Projects:\n- {}\nOnly this project is shared.",g.project_name));
+    if let Some(g) = grant {
+        return Ok(format!("Projects:\n- {}\nOnly this project is shared.", g.project_name));
     }
     let counts = db::counts(&conn).map_err(lib_err)?;
     let mut out = String::from("Projects:\n");
     for p in &projects {
-        out.push_str(&format!("- {} ({} memor{})\n", p.name, p.count, if p.count == 1 { "y" } else { "ies" }));
+        out.push_str(&format!(
+            "- {} ({} memor{})\n",
+            p.name,
+            p.count,
+            if p.count == 1 { "y" } else { "ies" }
+        ));
     }
     out.push_str(&format!("- Inbox ({} unsorted)\n", counts.inbox));
     if counts.imported > 0 {
-        out.push_str(&format!("\nPlus {} messages imported from past chats (searched only with include_imported).\n", counts.imported));
+        out.push_str(&format!(
+            "\nPlus {} messages imported from past chats (searched only with include_imported).\n",
+            counts.imported
+        ));
     }
     Ok(out)
 }
@@ -569,21 +653,38 @@ fn save_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Value
     // The model runs before the library is locked. If it fails the note is simply saved.
     let model = if force { None } else { host.embedder() };
     let passage = chunk::passage_of(title, note, tags.as_deref().unwrap_or(""), text);
-    let new_vector = model.as_ref().and_then(|m| m.embed_passages(&[passage]).ok()).and_then(|mut v| v.pop());
+    let new_vector = model
+        .as_ref()
+        .and_then(|m| m.embed_passages(&[passage]).ok())
+        .and_then(|mut v| v.pop());
 
     let conn = host.db();
     let grant = permission.check(host, &conn)?;
-    let project_id = if let Some(g)=&grant {
-        allowed_scope(&conn,&grant,project)?;
+    let project_id = if let Some(g) = &grant {
+        allowed_scope(&conn, &grant, project)?;
         Some(g.project_id)
-    } else { match project {
-        Some(name) => resolve_project(&conn, name)?,
-        None => None,
-    }};
+    } else {
+        match project {
+            Some(name) => resolve_project(&conn, name)?,
+            None => None,
+        }
+    };
     if let (Some(m), Some(v)) = (&model, &new_vector) {
-        let nearest = store::search(&conn, m.model_id(), v, grant.as_ref().map_or(Scope::Everything, |g| Scope::Project(g.project_id)), 1).map_err(lib_err)?;
+        let nearest = store::search(
+            &conn,
+            m.model_id(),
+            v,
+            grant
+                .as_ref()
+                .map_or(Scope::Everything, |g| Scope::Project(g.project_id)),
+            1,
+        )
+        .map_err(lib_err)?;
         if let Some((id, similarity)) = nearest.first().copied().filter(|(_, s)| *s >= NEAR_DUPLICATE) {
-            if let Some(existing) = db::get_item(&conn, id).map_err(lib_err)?.filter(|it| it.content.trim() != text) {
+            if let Some(existing) = db::get_item(&conn, id)
+                .map_err(lib_err)?
+                .filter(|it| it.content.trim() != text)
+            {
                 return Ok(format!(
                     "Nothing was saved: a very similar memory already exists ({:.0}% alike):\n[{}] {}\n{}\n\nIf this is \
                      the same fact, call update_memory with id {} to refine it. If it really is a separate note, call \
@@ -598,7 +699,10 @@ fn save_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Value
         }
     }
     let where_to = match project_id {
-        Some(id) => format!("project \"{}\"", project_names(&conn)?.get(&id).cloned().unwrap_or_default()),
+        Some(id) => format!(
+            "project \"{}\"",
+            project_names(&conn)?.get(&id).cloned().unwrap_or_default()
+        ),
         None => "the Inbox".to_string(),
     };
     let capture = db::NewCapture {
@@ -611,15 +715,18 @@ fn save_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Value
         project_id,
         title: title.to_string(),
     };
-    let tx=conn.unchecked_transaction().map_err(lib_err)?;
-    let saved = if let Some(g)=grant {
+    let tx = conn.unchecked_transaction().map_err(lib_err)?;
+    let saved = if let Some(g) = grant {
         // The desktop path merges duplicate notes globally. Never merge across grants.
-        if let Some(id)=db::find_duplicate_in(&tx, text,Some(g.project_id)).map_err(lib_err)? {
-            return Ok(format!("That exact text is already saved as memory [{id}]. Nothing new was saved."));
+        if let Some(id) = db::find_duplicate_in(&tx, text, Some(g.project_id)).map_err(lib_err)? {
+            return Ok(format!(
+                "That exact text is already saved as memory [{id}]. Nothing new was saved."
+            ));
         }
-        let id=db::insert_capture(&tx,&capture,if host.ai_enabled() {"pending"} else {"off"}).map_err(lib_err)?;
-        db::log_event(&tx,"capture",Some(id),&format!("mcp: {}",capture.source_app)).map_err(lib_err)?;
-        crate::SaveResult {id,duplicate:false}
+        let id =
+            db::insert_capture(&tx, &capture, if host.ai_enabled() { "pending" } else { "off" }).map_err(lib_err)?;
+        db::log_event(&tx, "capture", Some(id), &format!("mcp: {}", capture.source_app)).map_err(lib_err)?;
+        crate::SaveResult { id, duplicate: false }
     } else {
         crate::store_capture_in(&tx, host.ai_enabled(), capture, "mcp")?
     };
@@ -632,7 +739,10 @@ fn save_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Value
     drop(conn);
     host.changed(saved.id, !saved.duplicate);
     Ok(if saved.duplicate {
-        format!("That exact text is already saved as memory [{}]. Nothing new was saved.", saved.id)
+        format!(
+            "That exact text is already saved as memory [{}]. Nothing new was saved.",
+            saved.id
+        )
     } else {
         format!("Saved as memory [{}] in {where_to}.", saved.id)
     })
@@ -662,11 +772,16 @@ fn update_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Val
     }
     let conn = host.db();
     let grant = permission.check(host, &conn)?;
-    let item = db::get_item(&conn, id).map_err(lib_err)?.filter(|i|visible(i,&grant)).ok_or_else(|| format!("There is no memory with id {id}."))?;
+    let item = db::get_item(&conn, id)
+        .map_err(lib_err)?
+        .filter(|i| visible(i, &grant))
+        .ok_or_else(|| format!("There is no memory with id {id}."))?;
     if text.is_some() && !item.images.is_empty() {
         return Err("This memory holds an image, so its text can't be replaced from here. Change its title, tags or note instead.".into());
     }
-    if grant.is_some() { allowed_scope(&conn,&grant,project)?; }
+    if grant.is_some() {
+        allowed_scope(&conn, &grant, project)?;
+    }
     let new_project = match project {
         Some(name) => Some(resolve_project(&conn, name)?),
         None => None,
@@ -678,7 +793,7 @@ fn update_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Val
         tags,
         ..Default::default()
     };
-    let tx=conn.unchecked_transaction().map_err(lib_err)?;
+    let tx = conn.unchecked_transaction().map_err(lib_err)?;
     db::update_item_by(&tx, id, &patch, &format!("{client} (MCP)")).map_err(lib_err)?;
     if let Some(pid) = new_project {
         db::set_item_project(&conn, id, pid).map_err(lib_err)?;
@@ -686,5 +801,7 @@ fn update_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Val
     tx.commit().map_err(lib_err)?;
     drop(conn);
     host.changed(id, false);
-    Ok(format!("Updated memory [{id}]. The previous wording is kept in its edit history."))
+    Ok(format!(
+        "Updated memory [{id}]. The previous wording is kept in its edit history."
+    ))
 }

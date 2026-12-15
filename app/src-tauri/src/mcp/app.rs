@@ -2,9 +2,9 @@
 //! AI worker. Also starts and stops the pipe when the access setting changes.
 
 use super::Host;
+use crate::AppState;
 use crate::config::McpAccess;
 use crate::util::LockExt;
-use crate::AppState;
 use rusqlite::Connection;
 use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard};
@@ -23,9 +23,16 @@ impl Host for AppHost {
 
     fn approve(&self, client: &str, action: &str, details: &str) -> bool {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-        self.0.dialog().message(format!("{client} requests {action}.\n\nProposed fields (untrusted data)\n{details}"))
+        self.0
+            .dialog()
+            .message(format!(
+                "{client} requests {action}.\n\nProposed fields (untrusted data)\n{details}"
+            ))
             .title("RecallOS • Review memory change")
-            .buttons(MessageDialogButtons::OkCancelCustom("Approve change".into(), "Cancel".into()))
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Approve change".into(),
+                "Cancel".into(),
+            ))
             .blocking_show()
     }
 
@@ -51,8 +58,6 @@ impl Host for AppHost {
     fn semantic_wanted(&self) -> bool {
         self.0.state::<AppState>().inner().config.lock_safe().semantic_search
     }
-
-
 }
 
 /// Starts or stops the pipe so it matches the saved access setting. Safe to call at any time.
@@ -61,8 +66,8 @@ pub fn apply(app: &AppHandle) {
     let wanted = state.inner().config.lock_safe().mcp_access.is_on();
     let mut running = state.inner().mcp.lock_safe();
     if wanted && running.is_none() {
-        let started = super::winsec::pipe_name()
-            .and_then(|name| super::pipe::start(Arc::new(AppHost(app.clone())), &name));
+        let started =
+            super::winsec::pipe_name().and_then(|name| super::pipe::start(Arc::new(AppHost(app.clone())), &name));
         match started {
             Ok(server) => {
                 *running = Some(server);
