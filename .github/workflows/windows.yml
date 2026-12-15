@@ -34,3 +34,6 @@ jobs:
       - run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run installer -- --ci
       - run: ./scripts/verify-installer.ps1 -AllowUnsignedCandidate
+      - name: Install, start, uninstall and reinstall on a fresh Windows profile
+        timeout-minutes: 7
+        run: ./scripts/test-windows-install.ps1
