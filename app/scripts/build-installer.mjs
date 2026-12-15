@@ -2,7 +2,7 @@
 // Use the same locked dependencies and production features for both.
 // The Windows workflow also checks the NSIS script for the helper.
 import { spawnSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
