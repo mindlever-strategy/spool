@@ -25,7 +25,7 @@ To rebuild the release app and installer (this also builds `recallos-mcp.exe`, t
 npm run installer
 ```
 
-`npm run tauri build` alone makes an installer without the helper, so *Settings, AI apps* will say it is missing.
+Use the installer command to enforce the Cargo lockfile. Check the installer contents and signatures as described in the [release checklist](../RELEASE.md).
 
 The dev build and the release build share the same data folder, so close one before starting the other.
 

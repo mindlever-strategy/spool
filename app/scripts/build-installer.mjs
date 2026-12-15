@@ -1,10 +1,6 @@
-// Builds the NSIS installer together with recallos-mcp.exe, the small helper AI apps launch.
-//
-// `tauri build` compiles only the app itself. It does put every other program of the package
-// into the installer, but only if it is already built, so build the helper first.
-//
-//   npm run installer                           builds into src-tauri/target
-//   CARGO_TARGET_DIR=... npm run installer     builds elsewhere (the helper follows)
+// The pinned Tauri CLI builds --bins, including both explicit Cargo targets.
+// Use the same locked dependencies and production features for both.
+// The Windows workflow also checks the NSIS script for the helper.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +16,5 @@ function run(cmd, args, cwd) {
   }
 }
 
-run("cargo", ["build", "--locked", "--release", "--bin", "recallos-mcp"], join(app, "src-tauri"));
 const cli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
 run(process.execPath, [cli, "build", ...process.argv.slice(2), "--", "--locked"], app);

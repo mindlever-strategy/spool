@@ -7,6 +7,14 @@ edition = "2024"
 # Two programs are built from this package: the app and the small stdio bridge AI apps launch.
 default-run = "recallos"
 
+[[bin]]
+name = "recallos"
+path = "src/main.rs"
+
+[[bin]]
+name = "recallos-mcp"
+path = "src/bin/recallos-mcp.rs"
+
 [features]
 # This feature is used for production builds where a dev server isn't running.
 # Without it, Tauri always points every window at `build.devUrl` (localhost:1420)
@@ -55,6 +63,9 @@ markup5ever_rcdom = "0.40.1"
 [dev-dependencies]
 proptest = "1"
 pulldown-cmark = "0.13"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_SystemServices"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

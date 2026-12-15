@@ -274,45 +274,52 @@ mod tests {
         drop(first);
     }
 
-    /// The access rules of a live pipe, as an SDDL string.
-    fn rules_of(f: &File) -> String {
+    /// Compare the live pipe's sole trustee directly. SDDL can abbreviate
+    /// the same user as an alias (e.g. LA on a hosted Windows runner).
+    fn assert_user_only(f: &File) {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Security::Authorization::{
-            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+            ConvertStringSidToSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
         };
-        use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
-        // SAFETY: the handle is valid for the call; the system-allocated descriptor and string are
-        // copied and freed.
+        use windows_sys::Win32::Security::{
+            EqualSid, GetAce, GetSecurityDescriptorControl, ACCESS_ALLOWED_ACE,
+            ACL, DACL_SECURITY_INFORMATION, SE_DACL_PROTECTED,
+        };
+        use windows_sys::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE;
+
+        let sid = to_wide(&winsec::current_user_sid().unwrap());
+        // SAFETY: the live handle supplies a system-validated ACL. Its ACE
+        // and SID are borrowed only while the descriptor is alive.
         unsafe {
             let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            let mut acl: *mut ACL = std::ptr::null_mut();
             let r = GetSecurityInfo(
                 f.as_raw_handle() as HANDLE,
                 SE_KERNEL_OBJECT,
                 DACL_SECURITY_INFORMATION,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                std::ptr::null_mut(),
+                &mut acl,
                 std::ptr::null_mut(),
                 &mut sd,
             );
             assert_eq!(r, 0, "GetSecurityInfo failed");
-            let mut wide: *mut u16 = std::ptr::null_mut();
-            let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                sd,
-                SDDL_REVISION_1,
-                DACL_SECURITY_INFORMATION,
-                &mut wide,
-                std::ptr::null_mut(),
-            );
-            assert_ne!(ok, 0);
-            let mut n = 0;
-            while *wide.add(n) != 0 {
-                n += 1;
-            }
-            let s = String::from_utf16_lossy(std::slice::from_raw_parts(wide, n));
-            LocalFree(wide.cast());
+            let mut control = 0;
+            let mut revision = 0;
+            assert_ne!(GetSecurityDescriptorControl(sd, &mut control, &mut revision), 0);
+            assert_ne!(control & SE_DACL_PROTECTED, 0, "must not inherit permissions");
+            assert!(!acl.is_null());
+            assert_eq!((*acl).AceCount, 1);
+            let mut raw = std::ptr::null_mut();
+            assert_ne!(GetAce(acl, 0, &mut raw), 0);
+            let ace = raw.cast::<ACCESS_ALLOWED_ACE>();
+            assert_eq!((*ace).Header.AceType, ACCESS_ALLOWED_ACE_TYPE as u8);
+            let mut expected = std::ptr::null_mut();
+            assert_ne!(ConvertStringSidToSidW(sid.as_ptr(), &mut expected), 0);
+            let same = EqualSid(std::ptr::addr_of_mut!((*ace).SidStart).cast(), expected);
+            LocalFree(expected);
             LocalFree(sd);
-            s
+            assert_ne!(same, 0, "the only trustee must be the current user");
         }
     }
 
@@ -337,14 +344,7 @@ mod tests {
         let name = unique_name();
         let server = start(host, &name).unwrap();
         let c = connect(&name);
-        let rules = rules_of(&c);
-        let sid = winsec::current_user_sid().unwrap();
-        assert_eq!(rules.matches("(A;").count(), 1, "exactly one entry: {rules}");
-        assert!(rules.contains(&sid), "the entry is for this user: {rules}");
-        for everyone in [";;WD)", ";;AN)", ";;AU)", ";;BU)", ";;S-1-1-0)"] {
-            assert!(!rules.contains(everyone), "{everyone} must not be granted: {rules}");
-        }
-        assert!(rules.starts_with("D:P"), "protected: does not inherit extra entries: {rules}");
+        assert_user_only(&c);
         drop(c);
         server.stop();
     }

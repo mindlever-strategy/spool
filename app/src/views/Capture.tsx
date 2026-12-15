@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, CapturePayload, errorText, logFailure } from "../api";
@@ -75,8 +75,6 @@ export default function CaptureView() {
       imageLoad.current += 1;
       if (p.pending_image) showPendingImage();
       else setImage(null);
-      // Text or an image already captured: jump to the note. Nothing captured: start typing the text.
-      setTimeout(() => (p.selected || p.pending_image ? noteRef.current : textRef.current)?.focus(), 30);
     },
     [showPendingImage],
   );
@@ -84,6 +82,11 @@ export default function CaptureView() {
   // Each time the popup opens, start from the current project — unless it was opened
   // with a one-off project override (a drop on a bubble chip).
   const [opened, setOpened] = useState(0);
+  // Focus once the fields are mounted. A delayed focus can redirect the user's first keystrokes.
+  useLayoutEffect(() => {
+    (payload.selected || payload.pending_image ? noteRef.current : textRef.current)?.focus();
+  }, [opened, payload]);
+
   useEffect(() => {
     if (payload.has_project_override) {
       setProject(payload.project_id === null ? "" : String(payload.project_id));
@@ -152,7 +155,7 @@ export default function CaptureView() {
       if (!staged) return;
       setStatus(null);
       showPendingImage();
-      setTimeout(() => noteRef.current?.focus(), 30);
+      noteRef.current?.focus();
     } catch (e) {
       setStatus({ kind: "error", text: errorText(e) });
     }
