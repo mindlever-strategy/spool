@@ -1,0 +1,91 @@
+[package]
+name = "recallos"
+version = "0.2.0-beta.1"
+description = "RecallOS: capture, search and reuse what you learn from AI"
+authors = ["RecallOS contributors"]
+edition = "2024"
+# Two programs are built from this package: the app and the small stdio bridge AI apps launch.
+default-run = "recallos"
+
+[[bin]]
+name = "recallos"
+path = "src/main.rs"
+
+[[bin]]
+name = "recallos-mcp"
+path = "src/bin/recallos-mcp.rs"
+
+[features]
+# This feature is used for production builds where a dev server isn't running.
+# Without it, Tauri always points every window at `build.devUrl` (localhost:1420)
+# instead of the bundled frontend, so the app only works while `npm run dev` is
+# live. DO NOT REMOVE!!
+custom-protocol = ["tauri/custom-protocol"]
+
+[lib]
+# The `_lib` suffix avoids a name clash between the lib and bin on Windows.
+name = "recallos_lib"
+# This Windows application links the library into its executable only.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+arboard = "3"
+chrono = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+keyring = { version = "3", features = ["windows-native"] }
+image = { version = "0.25", default-features = false, features = ["png", "bmp"] }
+sha2 = "0.11"
+rand = "0.10"
+base64 = "0.22"
+# Local text embeddings for "search by meaning". No hf-hub: the model files are downloaded by
+# RecallOS itself from a pinned revision and checked against pinned SHA-256 hashes.
+# ONNX Runtime is loaded from a DLL RecallOS downloads (and hash-checks) together with the model,
+# not linked in: the prebuilt static library needs a newer MSVC than many dev machines have, and
+# this keeps the installer small.
+fastembed = { version = "7.8", default-features = false, features = ["ort-load-dynamic", "fancy-regex"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
+html5ever = "0.40"
+markup5ever_rcdom = "0.40.1"
+
+[dev-dependencies]
+proptest = "1"
+pulldown-cmark = "0.13"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_SystemServices"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Threading",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Pipes",
+  "Win32_System_IO",
+  "Win32_Storage_FileSystem",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
