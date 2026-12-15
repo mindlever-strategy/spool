@@ -267,6 +267,7 @@ fn set_content_hash(conn: &Connection, id: i64, content: &str) -> rusqlite::Resu
 }
 
 /// Id of an already captured item with the same text (ignoring whitespace differences).
+#[cfg(test)]
 pub fn find_duplicate(conn: &Connection, content: &str) -> rusqlite::Result<Option<i64>> {
     find_duplicate_in(conn, content, None)
 }
@@ -275,7 +276,7 @@ pub fn find_duplicate_in(conn: &Connection, content: &str, project: Option<i64>)
     let wanted = normalize_text(content);
     let mut stmt = conn.prepare(
         "SELECT i.id, i.content FROM capture_hashes h JOIN items i ON i.id = h.item_id
-         WHERE h.hash = ?1 AND i.origin = 'capture' AND (?2 IS NULL OR i.project_id = ?2) ORDER BY i.id",
+         WHERE h.hash = ?1 AND i.origin = 'capture' AND i.project_id IS ?2 ORDER BY i.id",
     )?;
     let rows = stmt.query_map(params![content_hash(content), project], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
     for row in rows {
@@ -288,7 +289,7 @@ pub fn find_duplicate_in(conn: &Connection, content: &str, project: Option<i64>)
 }
 
 /// Removes every item, project and usage event, and compacts the file so the text is not left
-/// behind in unused pages. Call ackup_database first if a copy should be kept.
+/// behind in unused pages. Call backup_database first if a copy should be kept.
 pub fn delete_library(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "DELETE FROM mcp_grants; DELETE FROM item_images; DELETE FROM item_versions; DELETE FROM item_chunks; DELETE FROM item_embeddings; DELETE FROM items; DELETE FROM capture_hashes; DELETE FROM projects; DELETE FROM events;",
@@ -517,7 +518,7 @@ pub fn insert_capture(conn: &Connection, c: &NewCapture, ai_status: &str) -> rus
 /// For a duplicate nothing new is created; a note typed with the new copy is kept by adding it
 /// to the existing item's note, so it is not lost.
 pub fn insert_or_find_capture(conn: &Connection, c: &NewCapture, ai_status: &str) -> rusqlite::Result<(i64, bool)> {
-    let Some(id) = find_duplicate(conn, &c.content)? else {
+    let Some(id) = find_duplicate_in(conn, &c.content, c.project_id)? else {
         return Ok((insert_capture(conn, c, ai_status)?, false));
     };
     merge_note_into_item(conn, id, &c.note)?;
@@ -562,11 +563,16 @@ pub fn insert_item_image(
 
 /// Id of the item that already holds an image with this pixel hash. Joined to `items`, so a
 /// row without an item is never returned.
+#[cfg(test)]
 pub fn find_image_duplicate(conn: &Connection, pixel_hash: &str) -> rusqlite::Result<Option<i64>> {
+    find_image_duplicate_in(conn,pixel_hash,None)
+}
+
+pub fn find_image_duplicate_in(conn: &Connection, pixel_hash: &str, project: Option<i64>) -> rusqlite::Result<Option<i64>> {
     conn.query_row(
         "SELECT i.id FROM item_images m JOIN items i ON i.id = m.item_id
-         WHERE m.pixel_hash = ?1 ORDER BY i.id LIMIT 1",
-        [pixel_hash],
+         WHERE m.pixel_hash = ?1 AND i.project_id IS ?2 ORDER BY i.id LIMIT 1",
+        params![pixel_hash, project],
         |r| r.get(0),
     )
     .optional()
@@ -1414,6 +1420,24 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(tables, vec!["extra_a".to_string()], "the half-applied one rolled back");
+    }
+
+    #[test]
+    fn duplicates_never_merge_across_project_boundaries() {
+        let db = open(Path::new(":memory:")).unwrap();
+        let project = create_project(&db,"Shared").unwrap().id;
+        let mut c = NewCapture { content:"same content".into(),project_id:Some(project),..Default::default() };
+        let (shared,_) = insert_or_find_capture(&db,&c,"off").unwrap();
+        c.project_id=None;
+        c.note="private note".into();
+        let (inbox,duplicate)=insert_or_find_capture(&db,&c,"off").unwrap();
+        assert!(!duplicate);
+        assert_ne!(inbox,shared);
+        assert!(get_item(&db,shared).unwrap().unwrap().note.is_empty());
+        assert_eq!(insert_or_find_capture(&db,&c,"off").unwrap(),(inbox,true));
+        insert_item_image(&db,shared,"0123456789abcdef0123456789abcdef.png","test",2,2,0).unwrap();
+        assert_eq!(find_image_duplicate_in(&db,"test",None).unwrap(),None);
+        assert_eq!(find_image_duplicate_in(&db,"test",Some(project)).unwrap(),Some(shared));
     }
 
     #[test]

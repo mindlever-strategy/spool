@@ -15,3 +15,12 @@ Build from a clean checkout of the exact reviewed commit. Keep the current live 
 ## Recovery rehearsal
 
 With the tray app closed, save a separate copy of the entire data folder including images and any SQLite sidecar files. Do not overwrite the original. On an isolated profile, restore the copy with the same binary version, keep AI access and tagging disabled, and compare known fixture contents, image files, counts and search results. Never downgrade against an upgraded database. To roll back, use the prior binary with its matching pre-upgrade snapshot. Windows credentials are separate from the data folder.
+
+## Package verification
+
+From the app folder, run the following after building. The first command explicitly allows local unsigned candidates. The second is the release gate. It fails closed if a signature, timestamp or publisher thumbprint is missing or mismatched. The signing certificate and timestamping service must be provisioned separately. A passing check alone does not publish anything.
+
+```powershell
+./scripts/verify-installer.ps1 -AllowUnsignedCandidate
+./scripts/verify-installer.ps1 -PublisherThumbprint $env:RECALLOS_PUBLISHER_THUMBPRINT
+```

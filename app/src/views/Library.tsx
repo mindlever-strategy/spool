@@ -10,6 +10,7 @@ import {
   errorText,
   Item,
   ItemPatch,
+  NoteVersion,
   logFailure,
   originLabel,
   Project,
@@ -433,6 +434,58 @@ function ProjectHeader({ project, notify }: { project: Project; notify: (m: stri
   );
 }
 
+function VersionHistory({ id, notify, disabled }: { id: number; notify: (message: string) => void; disabled: boolean }) {
+  const [versions, setVersions] = useState<NoteVersion[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    if (versions) return setVersions(null);
+    setBusy(true);
+    try {
+      setVersions(await api.listVersions(id));
+    } catch (e) {
+      notify(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (version: number) => {
+    if (!versions?.length || disabled || busy) return;
+    setBusy(true);
+    try {
+      const { ask } = await import("@tauri-apps/plugin-dialog");
+      if (!await ask("Restore this text and its metadata in the current project? Any clients paired to this project can read the restored note. The current text will be kept in history.", { title: "RecallOS", kind: "warning" })) return;
+      await api.restoreVersion(id, version, versions[0].id);
+      setVersions(null);
+      notify("Version restored");
+    } catch (e) {
+      notify(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="note-history">
+      <button className="pill-btn" disabled={busy} aria-expanded={!!versions} onClick={toggle}>
+        {versions ? "Hide history" : "Version history"}
+      </button>
+      {versions?.length === 0 && <p className="muted small">No previous versions.</p>}
+      {versions?.map((v) => (
+        <details key={v.id}>
+          <summary>Before {v.edited_by} · {new Date(v.edited_at).toLocaleString()}</summary>
+          <div className="history-preview">
+            <strong>{v.title}</strong>
+            <p>{v.content}</p>
+            {v.note && <p>Note — {v.note}</p>}
+            {v.summary && <p>Summary — {v.summary}</p>}
+            {v.tags && <p>Tags — {v.tags}</p>}
+          </div>
+          <button className="btn" disabled={disabled || busy} onClick={() => restore(v.id)}>Restore this version</button>
+        </details>
+      ))}
+    </section>
+  );
+}
+
 function ItemDetail({
   item,
   projects,
@@ -584,6 +637,7 @@ function ItemDetail({
         </div>
       </header>
 
+      {captured && <VersionHistory key={item.id} id={item.id} notify={notify} disabled={dirty || editing || saving} />}
       {captured && item.ai_status === "pending" && (
         <div className="hint">
           {aiReady

@@ -45,6 +45,10 @@ Still there but out of the way: in search, **Tab** marks results and **Ctrl+P** 
 
 Closing a window hides it. The app keeps running in the tray; quit from the tray menu.
 
+## Recovering an edit
+
+Open the captured note and choose **Version history**. Expand an earlier version, review the text and metadata, and confirm **Restore this version**. Restore preserves the current project and creates a reversible edit. Review who has access to the current project first. Permanent desktop deletion removes the note and its history.
+
 ## Project connections
 
 1. Create a project from the library sidebar. Add only notes that the paired client may read.

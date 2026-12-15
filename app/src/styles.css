@@ -1242,3 +1242,8 @@ html[data-view="bubble"] #root {
 .pair-controls select { max-width: 100%; padding: 7px 10px; border-radius: 6px; }
 .connections > button { margin: 6px 8px 6px 0; }
 .connection-row { padding: 16px 0; border-top: 1px solid var(--line, #ccc); overflow-wrap: anywhere; }
+
+.note-history { margin: 8px 0; }
+.note-history details { padding: 8px 0; }
+.note-history summary { cursor: pointer; font-size: 13px; }
+.history-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow-y: auto; }

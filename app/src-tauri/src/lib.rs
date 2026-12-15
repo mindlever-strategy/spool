@@ -9,6 +9,7 @@ mod sanitize;
 mod images;
 mod markdown;
 mod image_items;
+mod history;
 mod mcp;
 mod embed;
 #[cfg(test)]
@@ -1651,6 +1652,8 @@ pub fn run() {
             list_items,
             get_item,
             update_item,
+            history::list_versions,
+            history::restore_version,
             delete_item,
             retry_ai,
             open_in_library,

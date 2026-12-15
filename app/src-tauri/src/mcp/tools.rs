@@ -608,10 +608,10 @@ fn list_recent(permission: &Permission, host: &dyn Host, a: &Value) -> ToolResul
 fn list_projects(permission: &Permission, host: &dyn Host) -> ToolResult {
     let conn = host.db();
     let grant = permission.check(host, &conn)?;
-    let projects = db::list_projects(&conn).map_err(lib_err)?;
     if let Some(g) = grant {
         return Ok(format!("Projects:\n- {}\nOnly this project is shared.", g.project_name));
     }
+    let projects = db::list_projects(&conn).map_err(lib_err)?;
     let counts = db::counts(&conn).map_err(lib_err)?;
     let mut out = String::from("Projects:\n");
     for p in &projects {
@@ -717,7 +717,7 @@ fn save_memory(permission: &Permission, host: &dyn Host, client: &str, a: &Value
     };
     let tx = conn.unchecked_transaction().map_err(lib_err)?;
     let saved = if let Some(g) = grant {
-        // The desktop path merges duplicate notes globally. Never merge across grants.
+        // Do not merge a note into an existing item as a side effect of a request to create one.
         if let Some(id) = db::find_duplicate_in(&tx, text, Some(g.project_id)).map_err(lib_err)? {
             return Ok(format!(
                 "That exact text is already saved as memory [{id}]. Nothing new was saved."

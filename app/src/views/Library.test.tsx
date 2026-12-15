@@ -1,9 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn() }));
+import { ask } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import type { Item } from "../api";
 import LibraryView from "./Library";
@@ -74,6 +76,25 @@ beforeEach(() => {
 });
 
 describe("Library item detail", () => {
+  it("restores only the confirmed version of this note and keeps the latest revision guard", async () => {
+    const { calls, user } = await openItem(makeItem(), false, {
+      list_versions: () => [17, 12].map((id) => ({
+        id, content: "Old text " + id, title: "Note", edited_by: "Edit " + id, edited_at: "2026-11-01T01:00:00Z",
+      })),
+      restore_version: () => undefined,
+    });
+    await user.click(await screen.findByRole("button", { name: "Version history" }));
+    await user.click(await screen.findByText(/Before Edit 12/));
+    expect(screen.getByText("Old text 12")).toBeVisible();
+    const section = screen.getByText("Old text 12").closest("details")!;
+    const btn = within(section).getByRole("button", { name: "Restore this version" });
+    vi.mocked(ask).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await user.click(btn);
+    expect(calls.some((c) => c.cmd === "restore_version")).toBe(false);
+    await user.click(btn);
+    await waitFor(() => expect(calls.find((c) => c.cmd === "restore_version")?.args).toEqual({id: 1, version: 12, latest: 17}));
+  });
+
   it("opens rendered, and Raw shows the stored text exactly", async () => {
     const item = makeItem();
     const { user } = await openItem(item);

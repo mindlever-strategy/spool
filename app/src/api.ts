@@ -142,7 +142,20 @@ export interface ImportReport {
 
 export type ItemPatch = Partial<Pick<Item, "content" | "title" | "summary" | "tags" | "note" | "favorite">>;
 
+export interface NoteVersion {
+  id: number;
+  content: string;
+  note: string;
+  title: string;
+  summary: string;
+  tags: string;
+  edited_at: string;
+  edited_by: string;
+}
+
 export const api = {
+  listVersions: (id: number) => invoke<NoteVersion[]>("list_versions", { id }),
+  restoreVersion: (id: number, version: number, latest: number) => invoke<void>("restore_version", { id, version, latest }),
   pendingCapture: () => invoke<CapturePayload>("get_pending_capture"),
   saveCapture: (capture: {
     content: string;

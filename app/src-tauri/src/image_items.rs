@@ -47,7 +47,7 @@ pub fn commit_image(
     if meta.note.chars().count() > MAX_NOTE_CHARS {
         return Err(NOTE_TOO_LONG.to_string());
     }
-    if let Some(id) = db::find_image_duplicate(conn, &prepared.pixel_hash).map_err(|e| e.to_string())? {
+    if let Some(id) = db::find_image_duplicate_in(conn, &prepared.pixel_hash, meta.project_id).map_err(|e| e.to_string())? {
         db::merge_note_into_item(conn, id, &meta.note).map_err(|e| e.to_string())?;
         return Ok((id, true));
     }
