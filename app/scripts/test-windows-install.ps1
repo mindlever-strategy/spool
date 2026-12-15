@@ -27,17 +27,32 @@ function Test-InstalledApp {
     if ((Get-ItemPropertyValue -LiteralPath $key -Name DisplayVersion) -ne $version) {
         throw 'Unexpected registered version.'
     }
-    foreach ($file in @('recallos.exe','recallos-mcp.exe')) {
-        if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "$release\$file").Hash) {
-            throw "Installed $file differs from the build."
-        }
+    # Tauri patches the bundle marker during NSIS packaging, then restores
+    # the build output. Require exactly that change and compare every byte.
+    $compare = @'
+from pathlib import Path
+import sys
+
+release, install = map(Path, sys.argv[1:])
+original = (release / "recallos.exe").read_bytes()
+marker = b"__TAURI_BUNDLE_TYPE_VAR_UNK"
+if original.count(marker) != 1:
+    raise SystemExit("Expected one Tauri bundle marker")
+expected = original.replace(marker, b"__TAURI_BUNDLE_TYPE_VAR_NSS")
+if expected != (install / "recallos.exe").read_bytes():
+    raise SystemExit("Unexpected bytes in installed NSIS app")
+'@
+    python -c $compare $release $install
+    if ($LASTEXITCODE) { throw 'Installed application check failed.' }
+    if ((Get-FileHash $helper).Hash -ne (Get-FileHash "$release\recallos-mcp.exe").Hash) {
+        throw 'Installed helper differs from the build.'
     }
     foreach ($shortcut in @($link,$desktop)) {
         if (!(Test-Path -LiteralPath $shortcut)) { throw "Missing shortcut $shortcut" }
         $shell = New-Object -ComObject WScript.Shell
         if ($shell.CreateShortcut($shortcut).TargetPath -ne $exe) { throw 'Wrong shortcut target.' }
     }
-    Write-Output 'Version, shortcuts and both executable hashes verified.'
+    Write-Output 'Version, shortcuts and both executable contents verified.'
     # Launch outside the source tree. Keep only the PID started by this test.
     $app = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -WindowStyle Hidden -PassThru
     try {
